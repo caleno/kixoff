@@ -51,13 +51,13 @@ export function GameCanvas({ snapshot, playerId }: GameCanvasProps) {
       snapshot.players.forEach((p) => {
         ctx.beginPath();
         ctx.fillStyle = p.id === playerId ? colors.accent : colors.primary;
-        ctx.arc(p.position.x, p.position.y, PLAYER_R, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, PLAYER_R, 0, Math.PI * 2);
         ctx.fill();
       });
 
       ctx.beginPath();
       ctx.fillStyle = colors.secondary;
-      ctx.arc(snapshot.ball.position.x, snapshot.ball.position.y, BALL_R, 0, Math.PI * 2);
+      ctx.arc(snapshot.ball.x, snapshot.ball.y, BALL_R, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();

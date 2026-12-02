@@ -75,6 +75,10 @@ jobs:
   # ──────────────────────────────────────────────
   # Backend Build
   # ──────────────────────────────────────────────
+  # Root `npm run build` = tsc && vite build --config frontend/vite.config.ts`,
+  # which compiles both the backend AND bundles the frontend CSS/JS through
+  # Vite. It therefore needs BOTH root and frontend/node_modules present
+  # (frontend/postcss.config.js requires tailwindcss + autoprefixer).
   build-backend:
     name: Build Backend
     runs-on: ubuntu-latest
@@ -85,10 +89,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          # cache: 'npm'  # re-enable once package-lock.json is committed
+          # cache: 'npm'  # re-enable once lockfiles are committed
 
       - name: Install dependencies
         run: npm install
+
+      - name: Install frontend dependencies
+        run: cd frontend && npm install
 
       - name: Build
         run: npm run build
@@ -154,8 +161,10 @@ jobs:
           fi
 
       # Advisory: results uploaded to Security tab; findings do not fail CI.
+      # Pinned to a stable tag (note the `v` prefix) — @master has repeatedly broken sarif output handling.
       - name: Run Trivy filesystem scan
-        uses: aquasecurity/trivy-action@master
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.28.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
@@ -163,6 +172,16 @@ jobs:
           output: 'trivy-results.sarif'
           severity: 'CRITICAL,HIGH'
           exit-code: '0'
+
+      # Advisory scans must never break CI: if Trivy failed or produced no
+      # report, emit an empty-but-valid SARIF so the upload succeeds anyway.
+      - name: Ensure SARIF report exists
+        if: always()
+        run: |
+          if [ ! -f trivy-results.sarif ]; then
+            echo '::warning::Trivy did not produce trivy-results.sarif — uploading empty placeholder.'
+            printf '%s\n' '{"version":"2.1.0","$schema":"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json","runs":[{"tool":{"driver":{"name":"Trivy","informationUri":"https://trivy.dev/","rules":[]}},"results":[]}]}' > trivy-results.sarif
+          fi
 
       - name: Upload Trivy results to GitHub Security
         if: always()
