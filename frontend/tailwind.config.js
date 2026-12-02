@@ -1,6 +1,14 @@
+import path from 'path';
+
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
+  // Absolute paths so the config works regardless of the cwd Vite is invoked
+  // from (the root build script runs `vite build --config frontend/vite.config.ts`
+  // from the repo root, and Tailwind resolves relative globs against the cwd).
+  content: [
+    path.resolve(__dirname, 'index.html'),
+    path.resolve(__dirname, 'src/**/*.{js,ts,jsx,tsx}'),
+  ],
   theme: {
     extend: {
       colors: {
