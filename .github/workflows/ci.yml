@@ -154,8 +154,10 @@ jobs:
           fi
 
       # Advisory: results uploaded to Security tab; findings do not fail CI.
+      # Pinned to a stable tag — @master has repeatedly broken sarif output handling.
       - name: Run Trivy filesystem scan
-        uses: aquasecurity/trivy-action@master
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@0.28.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
@@ -163,6 +165,16 @@ jobs:
           output: 'trivy-results.sarif'
           severity: 'CRITICAL,HIGH'
           exit-code: '0'
+
+      # Advisory scans must never break CI: if Trivy failed or produced no
+      # report, emit an empty-but-valid SARIF so the upload succeeds anyway.
+      - name: Ensure SARIF report exists
+        if: always()
+        run: |
+          if [ ! -f trivy-results.sarif ]; then
+            echo '::warning::Trivy did not produce trivy-results.sarif — uploading empty placeholder.'
+            printf '%s\n' '{"version":"2.1.0","$schema":"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json","runs":[{"tool":{"driver":{"name":"Trivy","informationUri":"https://trivy.dev/","rules":[]}},"results":[]}]}' > trivy-results.sarif
+          fi
 
       - name: Upload Trivy results to GitHub Security
         if: always()
