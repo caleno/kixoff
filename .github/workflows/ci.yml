@@ -75,6 +75,10 @@ jobs:
   # ──────────────────────────────────────────────
   # Backend Build
   # ──────────────────────────────────────────────
+  # Root `npm run build` = tsc && vite build --config frontend/vite.config.ts`,
+  # which compiles both the backend AND bundles the frontend CSS/JS through
+  # Vite. It therefore needs BOTH root and frontend/node_modules present
+  # (frontend/postcss.config.js requires tailwindcss + autoprefixer).
   build-backend:
     name: Build Backend
     runs-on: ubuntu-latest
@@ -85,10 +89,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          # cache: 'npm'  # re-enable once package-lock.json is committed
+          # cache: 'npm'  # re-enable once lockfiles are committed
 
       - name: Install dependencies
         run: npm install
+
+      - name: Install frontend dependencies
+        run: cd frontend && npm install
 
       - name: Build
         run: npm run build
