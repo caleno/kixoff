@@ -1,4 +1,9 @@
 import path from 'path';
+import { fileURLToPath } from 'url';
+
+// This config is loaded as ESM ("type": "module" in frontend/package.json),
+// where __dirname is not defined. Derive the equivalent from import.meta.url.
+const configDir = path.dirname(fileURLToPath(import.meta.url));
 
 /** @type {import('tailwindcss').Config} */
 export default {
@@ -6,8 +11,8 @@ export default {
   // from (the root build script runs `vite build --config frontend/vite.config.ts`
   // from the repo root, and Tailwind resolves relative globs against the cwd).
   content: [
-    path.resolve(__dirname, 'index.html'),
-    path.resolve(__dirname, 'src/**/*.{js,ts,jsx,tsx}'),
+    path.join(configDir, 'index.html'),
+    path.join(configDir, 'src/**/*.{js,ts,jsx,tsx}'),
   ],
   theme: {
     extend: {
