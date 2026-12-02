@@ -161,10 +161,10 @@ jobs:
           fi
 
       # Advisory: results uploaded to Security tab; findings do not fail CI.
-      # Pinned to a stable tag — @master has repeatedly broken sarif output handling.
+      # Pinned to a stable tag (note the `v` prefix) — @master has repeatedly broken sarif output handling.
       - name: Run Trivy filesystem scan
         continue-on-error: true
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.28.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
