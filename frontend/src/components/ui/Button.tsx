@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { motion, HTMLMotionProps } from 'framer-motion';
+import { motion, HTMLMotionProps, MotionStyle } from 'framer-motion';
 import { colors, radii, spacing, fonts, shadows } from '../../styles/tokens';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -11,7 +11,7 @@ interface ButtonProps extends HTMLMotionProps<'button'> {
   fullWidth?: boolean;
 }
 
-const variantStyles: Record<Variant, React.CSSProperties> = {
+const variantStyles: Record<Variant, MotionStyle> = {
   primary: {
     background: colors.accent,
     color: colors.base,
@@ -35,7 +35,7 @@ const variantStyles: Record<Variant, React.CSSProperties> = {
   },
 };
 
-const sizeStyles: Record<Size, React.CSSProperties> = {
+const sizeStyles: Record<Size, MotionStyle> = {
   sm: { padding: `${spacing.xs} ${spacing.md}`, fontSize: '0.875rem' },
   md: { padding: `${spacing.sm} ${spacing.lg}`, fontSize: '1rem' },
   lg: { padding: `${spacing.md} ${spacing.xl}`, fontSize: '1.25rem' },
