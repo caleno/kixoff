@@ -15,8 +15,8 @@ export class AntiCheatV2 {
     const last = this.lastPositions.get(player.id);
 
     if (last) {
-      const dx = player.x - last.x;
-      const dy = player.y - last.y;
+      const dx = player.position.x - last.x;
+      const dy = player.position.y - last.y;
       const dt = Math.max(1, tick - last.tick);
       const distance = Math.hypot(dx, dy);
       const speed = distance / dt;
@@ -40,7 +40,7 @@ export class AntiCheatV2 {
       }
     }
 
-    this.lastPositions.set(player.id, { x: player.x, y: player.y, tick });
+    this.lastPositions.set(player.id, { x: player.position.x, y: player.position.y, tick });
     return reports;
   }
 }
