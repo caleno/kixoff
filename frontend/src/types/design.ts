@@ -11,6 +11,12 @@ export const colors = {
   baseLight: '#141B3D',
   baseLighter: '#1E2750',
 
+  // Aliases (semantic names used across components)
+  ink: '#0A0E27',
+  primary: '#00F0FF',
+  secondary: '#FF006E',
+  line: '#FFFFFF40',
+
   // Accents
   accent: '#00F0FF',      // Cyan — primary UI
   accentDim: '#00A8B5',
