@@ -161,10 +161,13 @@ jobs:
           fi
 
       # Advisory: results uploaded to Security tab; findings do not fail CI.
-      # Pinned to a stable tag (note the `v` prefix) — @master has repeatedly broken sarif output handling.
+      # Pinned to v0.36.0: older trivy-action tags internally reference
+      # aquasecurity/setup-trivy@v0.2.1, a tag that was deleted upstream,
+      # so they now fail at action-resolution time before Trivy even runs.
+      # v0.36.0 pins its internal setup-trivy dependency by commit hash.
       - name: Run Trivy filesystem scan
         continue-on-error: true
-        uses: aquasecurity/trivy-action@v0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
