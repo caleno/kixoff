@@ -1,6 +1,6 @@
 // ===== KIXoff Token Utilities — Sentinel: hardened JWT handling =====
 
-import jwt from 'jsonwebtoken';
+import jwt, { type SignOptions, type VerifyOptions } from 'jsonwebtoken';
 
 type JwtPayload = string | { sub?: string; [key: string]: unknown };
 
@@ -24,15 +24,16 @@ if (!RAW_SECRET) {
 const DEV_FALLBACK_SECRET = 'dev-secret'; // development/test only — blocked in prod above
 const SECRET = RAW_SECRET ?? DEV_FALLBACK_SECRET;
 
-const EXPIRES_IN = process.env.JWT_EXPIRES_IN || '15m';
-const REFRESH_EXPIRES_IN = process.env.REFRESH_TOKEN_EXPIRES_IN || '7d';
+const EXPIRES_IN = (process.env.JWT_EXPIRES_IN || '15m') as SignOptions['expiresIn'];
+const REFRESH_EXPIRES_IN = (process.env.REFRESH_TOKEN_EXPIRES_IN ||
+  '7d') as SignOptions['expiresIn'];
 const REFRESH_SECRET_RAW = process.env.REFRESH_TOKEN_SECRET;
 const REFRESH_SECRET =
   REFRESH_SECRET_RAW && REFRESH_SECRET_RAW.length > 0 ? REFRESH_SECRET_RAW : SECRET;
 
 /** HS256 is pinned explicitly; tokens signed with any other alg are rejected. */
-const SIGN_OPTS = { expiresIn: EXPIRES_IN, algorithm: 'HS256' as const };
-const VERIFY_OPTS = { algorithms: ['HS256'] };
+const SIGN_OPTS: SignOptions = { expiresIn: EXPIRES_IN, algorithm: 'HS256' };
+const VERIFY_OPTS: VerifyOptions = { algorithms: ['HS256'] };
 
 export function signToken(payload: string): string {
   return jwt.sign({ sub: payload }, SECRET, SIGN_OPTS);

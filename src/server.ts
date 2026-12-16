@@ -20,6 +20,8 @@ import {
   clearPlayerHistory,
 } from './security/anti-cheat.js';
 import { logger } from './utils/logger.js';
+import type { ExtendedError } from 'socket.io/dist/namespace';
+import type { PlayerInput } from './game/state.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -76,7 +78,19 @@ matchmakingService.start((match) => {
 });
 
 // ===== Socket handling =====
-io.use(authenticateSocket);
+// Socket.io middleware adapter: pulls the bearer token from the handshake
+// auth payload and populates socket.data from the verified token.
+io.use((socket, next) => {
+  try {
+    const token = socket.handshake.auth?.token as string | undefined;
+    const data = authenticateSocket(token);
+    socket.data.playerId = data.playerId;
+    socket.data.player = data;
+    next();
+  } catch (err) {
+    next(err instanceof Error ? (err as ExtendedError) : new Error('Authentication failed'));
+  }
+});
 
 io.on('connection', (socket) => {
   const playerId = socket.data.playerId as string;
@@ -99,11 +113,13 @@ io.on('connection', (socket) => {
     socket.join(reg.room);
   });
 
-  socket.on('game:input', (input: unknown) => {
+  socket.on('game:input', (rawInput: unknown) => {
     const loop = liveMatches.get(playerId);
     if (!loop) return;
 
-    // Anti-cheat gate: shape/rate validation before touching the engine
+    // Anti-cheat gate: shape/rate validation before touching the engine.
+    // validateInput performs runtime shape checking, making this cast safe.
+    const input = rawInput as PlayerInput;
     if (!validateInput(input) || !checkInputRate(playerId)) {
       logger.warn(`Rejected invalid input from ${playerId}`);
       return;
