@@ -20,8 +20,13 @@ import {
   clearPlayerHistory,
 } from './security/anti-cheat.js';
 import { logger } from './utils/logger.js';
-import type { ExtendedError } from 'socket.io/dist/namespace';
 import type { PlayerInput } from './game/state.js';
+
+// Minimal stand-in for socket.io's internal ExtendedError so we don't rely
+// on a deep module path that isn't guaranteed to expose type declarations.
+interface ExtendedError extends Error {
+  data?: unknown;
+}
 
 const app = express();
 const server = http.createServer(app);
