@@ -6,7 +6,7 @@ import type {
   PlayerInput,
   PlayerState,
   Snapshot,
-} from '../types';
+} from '../types.js';
 import {
   ARENA,
   BALL_RADIUS,
@@ -17,7 +17,7 @@ import {
   PLAYER_SPEED,
   STAMINA_MAX,
   STAMINA_REGEN,
-} from './state';
+} from './state.js';
 
 const TICK_RATE = GAME_CONFIG.tickRate;
 const TICK_MS = 1000 / TICK_RATE;
