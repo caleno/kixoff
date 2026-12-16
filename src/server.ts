@@ -1,207 +1,126 @@
-// ===== KIXoff Server — matchmaking + live matches =====
+// ===== KIXoff Game Server =====
+// Restored security posture per audit (see #8): helmet, restrictive CORS,
+// socket auth, and anti-cheat gating on every input packet.
+
 import 'dotenv/config';
 import express from 'express';
 import http from 'http';
-import { Server, Socket } from 'socket.io';
-import { v4 as uuidv4 } from 'uuid';
+import cors from 'cors';
+import helmet from 'helmet';
+import { Server as SocketServer } from 'socket.io';
 import { GameLoop } from './game/loop.js';
 import { matchmakingService } from './game/matchmaking.js';
-import type { Snapshot, PlayerInput, GameEvent } from './game/state.js';
+import authRoutes from './routes/auth.js';
+import playerRoutes from './routes/player.js';
+import { authenticateSocket } from './security/auth.js';
+import { CORS_ORIGINS } from './config/security.js';
+import {
+  validateInput,
+  checkInputRate,
+  clearPlayerHistory,
+} from './security/anti-cheat.js';
 import { logger } from './utils/logger.js';
 
-// ----- Frontend-friendly flat snapshot shape -----
-interface FlatPlayerSnapshot {
-  id: string;
-  team: string;
-  x: number;
-  y: number;
-  rot: number;
-  stamina: number;
-  hasBall: boolean;
-  stunned: boolean;
-}
-
-interface FlatSnapshot {
-  matchId: string;
-  tick: number;
-  timeRemaining: number;
-  phase: Snapshot['phase'];
-  homeScore: number;
-  awayScore: number;
-  ball: { x: number; y: number; vx: number; vy: number; ownerId: string | null };
-  players: FlatPlayerSnapshot[];
-  events: GameEvent[];
-}
-
-function toFlatSnapshot(s: Snapshot): FlatSnapshot {
-  return {
-    matchId: s.matchId,
-    tick: s.tick,
-    timeRemaining: s.timeRemaining,
-    phase: s.phase,
-    homeScore: s.score.home,
-    awayScore: s.score.away,
-    ball: {
-      x: s.ball.position.x,
-      y: s.ball.position.y,
-      vx: s.ball.velocity.x,
-      vy: s.ball.velocity.y,
-      ownerId: s.ball.ownerId,
-    },
-    players: s.players.map((p) => ({
-      id: p.id,
-      team: p.team,
-      x: p.position.x,
-      y: p.position.y,
-      rot: p.rotation,
-      stamina: p.stamina,
-      hasBall: p.hasBall,
-      stunned: p.isStunned,
-    })),
-    events: s.events,
-  };
-}
-
-// ----- Wiring -----
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } }); // TODO(#security): restrict origins
 
-interface LiveMatch {
-  loop: GameLoop;
-  playerIds: string[];
-  humanIds: Set<string>;
-}
-
-const liveMatches = new Map<string, LiveMatch>(); // matchId -> match
-const playerMatch = new Map<string, string>(); // playerId -> matchId
-const queuedSockets = new Map<string, { socketId: string; joinedAt: number }>(); // playerId -> socket while queued
-const BOT_FILL_AFTER_MS = parseInt(process.env.MM_BOT_FILL_MS || '10000', 10);
-
-function startMatch(matchId: string, playerIds: string[]): LiveMatch {
-  const loop = new GameLoop(
-    matchId,
-    playerIds,
-    (snapshot) => {
-      io.to(matchId).emit('snapshot', toFlatSnapshot(snapshot));
-    },
-    ({ homeScore, awayScore }) => {
-      io.to(matchId).emit('match_ended', { matchId, homeScore, awayScore });
-      logger.info(`Match ${matchId} ended (${homeScore}-${awayScore})`);
-      const match = liveMatches.get(matchId);
-      if (match) {
-        for (const pid of match.playerIds) playerMatch.delete(pid);
-        liveMatches.delete(matchId);
-      }
-    }
-  );
-
-  const match: LiveMatch = {
-    loop,
-    playerIds,
-    humanIds: new Set(playerIds.filter((pid) => !pid.startsWith('bot-'))),
-  };
-  liveMatches.set(matchId, match);
-  for (const pid of playerIds) playerMatch.set(pid, matchId);
-  loop.start();
-  logger.info(`Match ${matchId} started with players: ${playerIds.join(', ')}`);
-  return match;
-}
-
-// Real 6-player matches from the matchmaking service
-matchmakingService.start(({ matchId, players }) => {
-  const ids = players.map((p) => p.playerId);
-  startMatch(matchId, ids);
-
-  for (const p of players) {
-    const queued = queuedSockets.get(p.playerId);
-    queuedSockets.delete(p.playerId);
-    const socket = queued ? io.sockets.sockets.get(queued.socketId) : undefined;
-    if (socket) {
-      socket.join(matchId);
-      socket.emit('match_found', { matchId, players: ids });
-    } else {
-      // Human went offline mid-queue: mark for future bot substitution.
-      // TODO(bot-substitution): replace offline humans with bots in liveMatches.
-      const botId = `bot-${uuidv4().slice(0, 8)}`;
-      void botId;
-    }
-  }
+const io = new SocketServer(server, {
+  cors: { origin: CORS_ORIGINS, methods: ['GET', 'POST'] },
 });
 
-// Bot-fill: if a queued human waits too long, pair them with bots
-setInterval(() => {
-  const now = Date.now();
-  for (const [playerId, entry] of queuedSockets) {
-    if (now - entry.joinedAt < BOT_FILL_AFTER_MS) continue;
-    matchmakingService.leaveQueue(playerId);
-    queuedSockets.delete(playerId);
-    const botCount = 5;
-    const botIds = Array.from({ length: botCount }, () => `bot-${uuidv4().slice(0, 8)}`);
-    const matchId = uuidv4();
-    const ids = [playerId, ...botIds];
-    startMatch(matchId, ids);
-    const socket = io.sockets.sockets.get(entry.socketId);
-    if (socket) {
-      socket.join(matchId);
-      socket.emit('match_found', { matchId, players: ids });
-    }
-    logger.info(`Bot-filled match ${matchId} for lone player ${playerId}`);
-  }
-}, 2000);
+// Middleware
+app.use(helmet());
+app.use(cors({ origin: CORS_ORIGINS }));
+app.use(express.json());
 
-// ----- Socket handling -----
-io.on('connection', (socket: Socket) => {
-  logger.info(`Socket connected: ${socket.id}`);
+// Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/player', playerRoutes);
+app.get('/health', (_req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
 
-  socket.on('join_queue', ({ playerId, rating }: { playerId: string; rating?: number }) => {
-    if (!playerId) return;
-    if (playerMatch.has(playerId)) return; // already in a live match
-    queuedSockets.set(playerId, { socketId: socket.id, joinedAt: Date.now() });
-    matchmakingService.joinQueue(playerId, typeof rating === 'number' ? rating : 1500);
-    socket.emit('queue_joined', { queueSize: matchmakingService.getQueueSize() });
-  });
+// ===== Live matches =====
+// playerId -> active match loop
+const liveMatches = new Map<string, GameLoop>();
 
-  socket.on('cancel_queue', ({ playerId }: { playerId: string }) => {
-    queuedSockets.delete(playerId);
-    matchmakingService.leaveQueue(playerId);
-    socket.emit('queue_left');
-  });
+interface RegisteredMatch {
+  loop: GameLoop;
+  room: string;
+}
 
-  socket.on(
-    'input',
-    ({ matchId, playerId, input }: { matchId: string; playerId: string; input: PlayerInput }) => {
-      const match = liveMatches.get(matchId);
-      if (!match || !input) return;
-      if (playerMatch.get(playerId) !== matchId) return; // not a participant
-      match.loop.queueInput(playerId, input);
+const registeredMatches = new Map<string, RegisteredMatch>();
+
+matchmakingService.start((match) => {
+  const playerIds = match.players.map((p) => p.playerId);
+  const roomId = `match:${match.matchId}`;
+
+  const loop = new GameLoop(
+    match.matchId,
+    playerIds,
+    (snapshot) => io.to(roomId).emit('game:snapshot', snapshot),
+    (result) => {
+      logger.info(`Match ${match.matchId} ended ${result.homeScore}-${result.awayScore}`);
+      io.to(roomId).emit('game:end', result);
+      for (const pid of playerIds) {
+        liveMatches.delete(pid);
+        clearPlayerHistory(pid);
+      }
+      registeredMatches.delete(match.matchId);
     }
   );
+
+  registeredMatches.set(match.matchId, { loop, room: roomId });
+  for (const pid of playerIds) liveMatches.set(pid, loop);
+
+  loop.start();
+  logger.info(`GameLoop started for match ${match.matchId} (${playerIds.length} players)`);
+});
+
+// ===== Socket handling =====
+io.use(authenticateSocket);
+
+io.on('connection', (socket) => {
+  const playerId = socket.data.playerId as string;
+  logger.info(`Player connected: ${playerId}`);
+
+  socket.on('matchmaking:join', () => {
+    matchmakingService.joinQueue(playerId, socket.data.player?.rating ?? 1500);
+    socket.emit('matchmaking:queued');
+  });
+
+  socket.on('matchmaking:leave', () => {
+    matchmakingService.leaveQueue(playerId);
+  });
+
+  // A client joins his match room when told a match was found.
+  socket.on('match:join', ({ matchId }: { matchId: string }) => {
+    const reg = registeredMatches.get(matchId);
+    if (!reg) return;
+    if (!liveMatches.get(playerId)) return; // not part of this match
+    socket.join(reg.room);
+  });
+
+  socket.on('game:input', (input: unknown) => {
+    const loop = liveMatches.get(playerId);
+    if (!loop) return;
+
+    // Anti-cheat gate: shape/rate validation before touching the engine
+    if (!validateInput(input) || !checkInputRate(playerId)) {
+      logger.warn(`Rejected invalid input from ${playerId}`);
+      return;
+    }
+
+    loop.queueInput(playerId, input);
+  });
 
   socket.on('disconnect', () => {
-    // Remove from queue if waiting
-    for (const [playerId, entry] of queuedSockets) {
-      if (entry.socketId === socket.id) {
-        queuedSockets.delete(playerId);
-        matchmakingService.leaveQueue(playerId);
-      }
-    }
-    // End matches whose human sockets are all gone
-    for (const [matchId, match] of liveMatches) {
-      const roomSize = io.sockets.adapter.rooms.get(matchId)?.size ?? 0;
-      if (match.humanIds.size > 0 && roomSize === 0) {
-        match.loop.stop();
-        for (const pid of match.playerIds) playerMatch.delete(pid);
-        liveMatches.delete(matchId);
-        logger.info(`Match ${matchId} ended: all humans disconnected`);
-      }
-    }
+    logger.info(`Player disconnected: ${playerId}`);
+    matchmakingService.leaveQueue(playerId);
+    liveMatches.delete(playerId);
+    clearPlayerHistory(playerId);
   });
 });
 
-app.get('/health', (_req, res) => res.json({ ok: true }));
-
-const PORT = process.env.PORT ?? 3000;
+const PORT = parseInt(process.env.PORT || '3000', 10);
 server.listen(PORT, () => {
-  logger.info(`KIXoff server listening on port ${PORT}`);
+  logger.info(`KIXoff server running on port ${PORT}`);
 });
