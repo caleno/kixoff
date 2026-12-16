@@ -6,6 +6,12 @@ module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/src/__tests__'],
   testMatch: ['**/__tests__/**/*.test.ts'],
+  // Source uses ESM-style relative imports with explicit ".js" extensions
+  // (required by tsc ESM), but the files on disk are ".ts". Map ".js" back to
+  // "" so Jest can resolve them.
+  moduleNameMapper: {
+    '^(\\.{1,2}/.*)\\.js$': '$1',
+  },
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.d.ts',

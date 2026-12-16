@@ -1,7 +1,11 @@
 // ===== Auth Routes — Cloduron SSO + JWT =====
 
 import { Router } from 'express';
-import { generateToken, generateRefreshToken } from '../security/auth.js';
+import {
+  generateToken,
+  generateRefreshToken,
+  verifyRefreshToken,
+} from '../security/auth.js';
 import { logger } from '../utils/logger.js';
 
 const router = Router();
@@ -44,14 +48,7 @@ router.post('/refresh', async (req, res) => {
   }
 
   try {
-    // TODO: Verify refresh token
-    // For now, return mock
-    const playerData = {
-      playerId: 'mock-player-id',
-      username: 'Player_1234',
-      rating: 1500,
-    };
-
+    const playerData = verifyRefreshToken(refreshToken);
     const newToken = generateToken(playerData);
     res.json({ token: newToken });
   } catch (err) {
