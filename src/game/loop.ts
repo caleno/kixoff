@@ -1,7 +1,7 @@
 // ===== KIXoff Game Loop — 60Hz tick, 20Hz broadcast =====
 
-import { GameEngine } from './engine';
-import type { PlayerInput, Snapshot } from '../types';
+import { GameEngine } from './engine.js';
+import type { PlayerInput, Snapshot } from '../types.js';
 
 const TICK_RATE = 60;
 const BROADCAST_RATE = 20;
