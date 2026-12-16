@@ -5,6 +5,8 @@
 import 'dotenv/config';
 import express from 'express';
 import http from 'http';
+import fs from 'fs';
+import path from 'path';
 import cors from 'cors';
 import helmet from 'helmet';
 import { Server as SocketServer } from 'socket.io';
@@ -44,6 +46,17 @@ app.use(express.json());
 app.use('/api/auth', authRoutes);
 app.use('/api/player', playerRoutes);
 app.get('/health', (_req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
+
+// ===== Static frontend (production) =====
+// Serve the built Vite bundle when it exists (prod image); skip silently in dev.
+const clientDist = path.resolve(process.cwd(), 'dist/client');
+if (fs.existsSync(clientDist)) {
+  app.use(express.static(clientDist));
+  // SPA fallback: any non-API GET gets index.html (React Router friendly).
+  app.get(/^\/(?!api|health|socket\.io).*/, (_req, res) => {
+    res.sendFile(path.join(clientDist, 'index.html'));
+  });
+}
 
 // ===== Live matches =====
 // playerId -> active match loop
