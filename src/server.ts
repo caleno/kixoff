@@ -13,6 +13,7 @@ import { matchmakingService } from './game/matchmaking.js';
 import authRoutes from './routes/auth.js';
 import playerRoutes from './routes/player.js';
 import { authenticateSocket } from './security/auth.js';
+import { CORS_ORIGINS } from './config/security.js';
 import {
   validateInput,
   checkInputRate,
@@ -23,15 +24,13 @@ import { logger } from './utils/logger.js';
 const app = express();
 const server = http.createServer(app);
 
-const corsOrigin = process.env.CORS_ORIGIN || 'http://localhost:5173';
-
 const io = new SocketServer(server, {
-  cors: { origin: corsOrigin, methods: ['GET', 'POST'] },
+  cors: { origin: CORS_ORIGINS, methods: ['GET', 'POST'] },
 });
 
 // Middleware
 app.use(helmet());
-app.use(cors({ origin: corsOrigin }));
+app.use(cors({ origin: CORS_ORIGINS }));
 app.use(express.json());
 
 // Routes
@@ -42,10 +41,6 @@ app.get('/health', (_req, res) => res.json({ status: 'ok', uptime: process.uptim
 // ===== Live matches =====
 // playerId -> active match loop
 const liveMatches = new Map<string, GameLoop>();
-
-function broadcastToMatch(match: GameLoop, snapshot: Parameters<GameLoop['queueInput']> extends never ? never : any): void {
-  // Intentionally narrow: snapshots are forwarded to the match room below.
-}
 
 interface RegisteredMatch {
   loop: GameLoop;
@@ -96,7 +91,7 @@ io.on('connection', (socket) => {
     matchmakingService.leaveQueue(playerId);
   });
 
-  // A client joins its match room when told a match was found.
+  // A client joins his match room when told a match was found.
   socket.on('match:join', ({ matchId }: { matchId: string }) => {
     const reg = registeredMatches.get(matchId);
     if (!reg) return;
