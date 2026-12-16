@@ -22,9 +22,10 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev && npm cache clean --force
 
-# Copy built artifacts from build stage
+# Copy built artifacts from build stage.
+# Frontend bundles now live in dist/client (vite outDir), so a single
+# copy of ./dist brings both server JS and client assets along.
 COPY --from=build /app/dist ./dist
-COPY --from=build /app/frontend/dist ./frontend/dist
 
 EXPOSE 3000
 
