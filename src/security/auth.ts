@@ -1,107 +1,94 @@
-// ===== Auth — Cloduron SSO + JWT =====
+// ===== KIXoff Token Utilities — Sentinel: hardened JWT handling =====
 
-import jwt, { type JwtPayload } from 'jsonwebtoken';
-import type { NextFunction } from 'express';
-import type { Socket } from 'socket.io';
+import jwt from 'jsonwebtoken';
 
-export interface PlayerTokenData {
+type JwtPayload = string | { sub?: string; [key: string]: unknown };
+
+export interface TokenData {
   playerId: string;
   username: string;
   rating: number;
 }
 
-const isProd = process.env.NODE_ENV === 'production';
+const IS_PROD = process.env.NODE_ENV === 'production';
 
-if (isProd && !process.env.JWT_SECRET) {
-  throw new Error('JWT_SECRET must be set in production');
+// Fail fast in production: never silently fall back to a known secret.
+const RAW_SECRET = process.env.JWT_SECRET;
+if (!RAW_SECRET) {
+  if (IS_PROD) {
+    throw new Error(
+      'JWT_SECRET is required in production (refuse insecure dev-secret fallback)'
+    );
+  }
+}
+const DEV_FALLBACK_SECRET = 'dev-secret'; // development/test only — blocked in prod above
+const SECRET = RAW_SECRET ?? DEV_FALLBACK_SECRET;
+
+const EXPIRES_IN = process.env.JWT_EXPIRES_IN || '15m';
+const REFRESH_EXPIRES_IN = process.env.REFRESH_TOKEN_EXPIRES_IN || '7d';
+const REFRESH_SECRET_RAW = process.env.REFRESH_TOKEN_SECRET;
+const REFRESH_SECRET =
+  REFRESH_SECRET_RAW && REFRESH_SECRET_RAW.length > 0 ? REFRESH_SECRET_RAW : SECRET;
+
+/** HS256 is pinned explicitly; tokens signed with any other alg are rejected. */
+const SIGN_OPTS = { expiresIn: EXPIRES_IN, algorithm: 'HS256' as const };
+const VERIFY_OPTS = { algorithms: ['HS256'] };
+
+export function signToken(payload: string): string {
+  return jwt.sign({ sub: payload }, SECRET, SIGN_OPTS);
 }
 
-const SECRET = process.env.JWT_SECRET ?? 'dev-secret';
-const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET ?? `${SECRET}-refresh`;
-const ACCESS_EXPIRES_IN = '1h';
-const REFRESH_EXPIRES_IN = '7d';
+/** Verifies signature, expiry and HS256 pinning; validates that `sub` is present. */
+export function verifyToken(token: string): JwtPayload {
+  const payload = jwt.verify(token, SECRET, VERIFY_OPTS) as JwtPayload;
+  if (
+    typeof payload === 'object' &&
+    (payload.sub === undefined || typeof payload.sub !== 'string' || payload.sub.length === 0)
+  ) {
+    throw new Error('Invalid token: missing or malformed sub');
+  }
+  return payload;
+}
 
-/** Sign an access token for a player. */
-export function generateToken(player: PlayerTokenData): string {
+export function generateToken(data: TokenData): string {
+  return jwt.sign({ ...data, sub: data.playerId }, SECRET, SIGN_OPTS);
+}
+
+export function generateRefreshToken(data: TokenData): string {
   return jwt.sign(
-    { sub: player.playerId, username: player.username, rating: player.rating },
-    SECRET,
-    { expiresIn: ACCESS_EXPIRES_IN }
+    { ...data, sub: data.playerId, type: 'refresh' },
+    REFRESH_SECRET,
+    { ...SIGN_OPTS, expiresIn: REFRESH_EXPIRES_IN }
   );
 }
 
-/** Sign a refresh token for a player. */
-export function generateRefreshToken(player: PlayerTokenData): string {
-  return jwt.sign({ sub: player.playerId, type: 'refresh' }, REFRESH_SECRET, {
-    expiresIn: REFRESH_EXPIRES_IN,
-  });
-}
-
-/** Back-compat alias for signToken-style payloads. */
-export function signToken(payload: string): string {
-  return generateToken({
-    playerId: payload,
-    username: 'unknown',
-    rating: 1500,
-  });
-}
-
-/**
- * Verify a token, returning a validated PlayerTokenData.
- * Pins HS256, validates that `sub` exists, and rejects refresh-type
- * tokens masquerading as access tokens.
- */
-export function verifyToken(token: string): PlayerTokenData | null {
-  try {
-    const decoded = jwt.verify(token, SECRET, {
-      algorithms: ['HS256'],
-    }) as JwtPayload;
-
-    if (
-      typeof decoded !== 'object' ||
-      typeof decoded.sub !== 'string' ||
-      decoded.sub.length === 0 ||
-      decoded.type === 'refresh'
-    ) {
-      return null;
-    }
-
-    return {
-      playerId: decoded.sub,
-      username: typeof decoded.username === 'string' ? decoded.username : 'unknown',
-      rating: typeof decoded.rating === 'number' ? decoded.rating : 1500,
-    };
-  } catch {
-    return null;
+/** Verifies a refresh token and rejects non-refresh tokens. */
+export function verifyRefreshToken(token: string): TokenData {
+  const payload = jwt.verify(token, REFRESH_SECRET, VERIFY_OPTS) as Record<string, unknown>;
+  if (payload.type !== 'refresh') {
+    throw new Error('Invalid refresh token: wrong token type');
   }
+  if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
+    throw new Error('Invalid refresh token: missing sub');
+  }
+  return {
+    playerId: payload.sub,
+    username: typeof payload.username === 'string' ? payload.username : '',
+    rating: typeof payload.rating === 'number' ? payload.rating : 1500,
+  };
 }
 
-/** Express middleware guarding API routes behind a valid bearer token. */
-export function requireAuth(req: import('express').Request, res: import('express').Response, next: NextFunction): void {
-  const header = req.headers.authorization;
-  const token = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
-
-  const player = token ? verifyToken(token) : null;
-  if (!player) {
-    res.status(401).json({ error: 'Unauthorized' });
-    return;
+export function authenticateSocket(handshakeAuthToken: string | undefined): TokenData {
+  if (!handshakeAuthToken) {
+    throw new Error('Authentication required: no token provided');
   }
-
-  req.player = player;
-  next();
-}
-
-/** Socket.IO handshake authentication middleware. */
-export function authenticateSocket(socket: Socket, next: (err?: Error) => void): void {
-  const token = socket.handshake.auth?.token as string | undefined;
-  const player = token ? verifyToken(token) : null;
-
-  if (!player) {
-    next(new Error('unauthorized'));
-    return;
+  const payload = verifyToken(handshakeAuthToken);
+  if (typeof payload !== 'object' || typeof payload.sub !== 'string') {
+    throw new Error('Invalid token payload');
   }
-
-  socket.data.player = player;
-  socket.data.playerId = player.playerId;
-  next();
+  return {
+    playerId: payload.sub,
+    username: typeof payload.username === 'string' ? payload.username : '',
+    rating: typeof payload.rating === 'number' ? payload.rating : 1500,
+  };
 }
