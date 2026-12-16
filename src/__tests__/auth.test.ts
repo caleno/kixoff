@@ -8,6 +8,12 @@ function freshImport(): Promise<typeof import('../security/auth.js')> {
   return import('../security/auth.js');
 }
 
+async function importWithTestSecret() {
+  process.env.NODE_ENV = 'test';
+  process.env.JWT_SECRET = 'unit-test-secret';
+  return freshImport();
+}
+
 describe('auth token utilities (#9)', () => {
   afterEach(() => {
     process.env.NODE_ENV = PROD_WAS;
@@ -38,18 +44,21 @@ describe('auth token utilities (#9)', () => {
   });
 
   it('verifies round-trip tokens and pins HS256 (alg header checked)', async () => {
-    process.env.NODE_ENV = 'test';
-    process.env.JWT_SECRET = 'unit-test-secret';
-    const auth = await freshImport();
+    const auth = await importWithTestSecret();
     const token = auth.generateToken({ playerId: 'p3', username: 'u', rating: 1200 });
     const payload = auth.verifyToken(token) as { sub: string };
     expect(payload.sub).toBe('p3');
   });
 
+  it('signToken round-trips a subject through verifyToken', async () => {
+    const auth = await importWithTestSecret();
+    const token = auth.signToken('subject-42');
+    const payload = auth.verifyToken(token) as { sub: string };
+    expect(payload.sub).toBe('subject-42');
+  });
+
   it('authenticateSocket returns TokenData from a valid token', async () => {
-    process.env.NODE_ENV = 'test';
-    process.env.JWT_SECRET = 'unit-test-secret';
-    const auth = await freshImport();
+    const auth = await importWithTestSecret();
     const token = auth.generateToken({ playerId: 'p4', username: 'alice', rating: 1500 });
     const data = auth.authenticateSocket(token);
     expect(data.playerId).toBe('p4');
@@ -57,17 +66,35 @@ describe('auth token utilities (#9)', () => {
   });
 
   it('authenticateSocket throws without a token', async () => {
-    process.env.NODE_ENV = 'test';
-    process.env.JWT_SECRET = 'unit-test-secret';
-    const auth = await freshImport();
+    const auth = await importWithTestSecret();
     expect(() => auth.authenticateSocket(undefined)).toThrow(/Authentication required/);
   });
 
   it('verifyRefreshToken rejects access tokens', async () => {
-    process.env.NODE_ENV = 'test';
-    process.env.JWT_SECRET = 'unit-test-secret';
-    const auth = await freshImport();
+    const auth = await importWithTestSecret();
     const accessToken = auth.generateToken({ playerId: 'p5', username: 'u', rating: 1000 });
     expect(() => auth.verifyRefreshToken(accessToken)).toThrow(/wrong token type/);
+  });
+
+  it('generateRefreshToken produces tokens verifyRefreshToken accepts', async () => {
+    const auth = await importWithTestSecret();
+    const refresh = auth.generateRefreshToken({
+      playerId: 'p6',
+      username: 'bob',
+      rating: 1700,
+    });
+    const data = auth.verifyRefreshToken(refresh);
+    expect(data).toEqual({ playerId: 'p6', username: 'bob', rating: 1700 });
+  });
+
+  it('verifyToken rejects tokens with a malformed sub claim', async () => {
+    const auth = await importWithTestSecret();
+    // Tamper a payload with a non-string sub by signing directly with jsonwebtoken.
+    const jwt = (await import('jsonwebtoken')).default;
+    const forged = jwt.sign({ sub: 12345 }, 'unit-test-secret', {
+      algorithm: 'HS256',
+      expiresIn: '15m',
+    });
+    expect(() => auth.verifyToken(forged)).toThrow(/missing or malformed sub/);
   });
 });
