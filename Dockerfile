@@ -1,5 +1,5 @@
 # KIXoff Game Server
-FROM node:20-alpine AS build
+FROM node:26.15.1-alpine AS build
 
 WORKDIR /app
 
@@ -14,7 +14,7 @@ COPY . .
 RUN npm run build
 
 # Production runtime image
-FROM node:20-alpine
+FROM node:26.15.1-alpine
 
 WORKDIR /app
 
