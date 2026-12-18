@@ -29,7 +29,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '26.15.1'
           # cache: 'npm'  # re-enable once package-lock.json is committed
 
       - name: Install dependencies
@@ -55,7 +55,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '26.15.1'
           # cache: 'npm'  # re-enable once package-lock.json is committed
 
       - name: Install dependencies
@@ -88,7 +88,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '26.15.1'
           # cache: 'npm'  # re-enable once lockfiles are committed
 
       - name: Install dependencies
@@ -120,7 +120,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '26.15.1'
           # cache: 'npm'  # re-enable once frontend/package-lock.json is committed
 
       - name: Install frontend dependencies
